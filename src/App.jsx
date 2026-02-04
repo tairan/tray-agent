@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { register, unregisterAll } from "@tauri-apps/plugin-global-shortcut";
 import "./App.css";
 
 const appWindow = getCurrentWebviewWindow();
@@ -193,17 +192,6 @@ function App() {
     }
   }, [draftConfig]);
 
-  const toggleWindow = useCallback(async () => {
-    const visible = await appWindow.isVisible();
-    if (visible) {
-      await appWindow.hide();
-      return;
-    }
-    await appWindow.show();
-    await appWindow.setFocus();
-    focusInput();
-  }, [focusInput]);
-
   useEffect(() => {
     let unlistenFocus = null;
     let unlistenClear = null;
@@ -298,23 +286,6 @@ function App() {
       unlistenOpenSettings?.();
     };
   }, [focusInput, openSettings]);
-
-  useEffect(() => {
-    if (!config?.settings?.hotkey) {
-      return undefined;
-    }
-
-    const registerShortcut = async () => {
-      await unregisterAll();
-      await register(config.settings.hotkey, toggleWindow);
-    };
-
-    registerShortcut();
-
-    return () => {
-      unregisterAll();
-    };
-  }, [config?.settings?.hotkey, toggleWindow]);
 
   useEffect(() => {
     const enabled = view !== "settings";

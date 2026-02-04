@@ -1,13 +1,18 @@
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use std::fs;
 use std::collections::HashMap;
+use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use tauri_plugin_log::{Target, TargetKind};
+
+#[cfg(target_os = "linux")]
+use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -63,7 +68,7 @@ impl Default for AppConfig {
             providers,
             default_provider: "default".to_string(),
             settings: SettingsConfig {
-                hotkey: "Alt+Space".to_string(),
+                hotkey: "Win+Alt+E".to_string(),
                 theme: "system".to_string(),
                 always_on_top: true,
             },
@@ -97,6 +102,9 @@ struct StreamEnd {
 struct AppState {
     config: Mutex<AppConfig>,
     auto_hide: Mutex<bool>,
+    hotkey_generation: AtomicU64,
+    #[cfg(target_os = "linux")]
+    hotkey_watch: Mutex<Option<tokio::sync::watch::Sender<u64>>>,
 }
 
 fn config_path() -> Result<PathBuf, String> {
@@ -173,6 +181,191 @@ fn validate_config(config: &AppConfig) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn is_wayland() -> bool {
+    std::env::var("XDG_SESSION_TYPE")
+        .map(|value| value.eq_ignore_ascii_case("wayland"))
+        .unwrap_or(false)
+}
+
+fn normalize_hotkey_for_plugin(hotkey: &str) -> String {
+    hotkey
+        .split('+')
+        .map(|chunk| {
+            let trimmed = chunk.trim();
+            if trimmed.is_empty() {
+                return String::new();
+            }
+            let lower = trimmed.to_ascii_lowercase();
+            if matches!(lower.as_str(), "win" | "super" | "meta" | "command" | "cmd") {
+                if cfg!(target_os = "macos") {
+                    "Command".to_string()
+                } else if cfg!(target_os = "linux") {
+                    "Super".to_string()
+                } else {
+                    "Win".to_string()
+                }
+            } else if matches!(lower.as_str(), "ctrl" | "control") {
+                "Ctrl".to_string()
+            } else if matches!(lower.as_str(), "alt" | "option") {
+                "Alt".to_string()
+            } else if lower == "shift" {
+                "Shift".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        })
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+#[cfg(target_os = "linux")]
+fn to_xdg_shortcut(hotkey: &str) -> Option<String> {
+    let mut modifiers: Vec<&str> = Vec::new();
+    let mut key: Option<String> = None;
+
+    for chunk in hotkey.split('+') {
+        let trimmed = chunk.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        match lower.as_str() {
+            "ctrl" | "control" => modifiers.push("CTRL"),
+            "alt" | "option" => modifiers.push("ALT"),
+            "shift" => modifiers.push("SHIFT"),
+            "win" | "super" | "meta" | "command" | "cmd" => modifiers.push("LOGO"),
+            "esc" => key = Some("Escape".to_string()),
+            "enter" => key = Some("Return".to_string()),
+            "space" => key = Some("space".to_string()),
+            _ => {
+                if trimmed.len() == 1 {
+                    key = Some(trimmed.to_ascii_uppercase());
+                } else {
+                    key = Some(trimmed.to_string());
+                }
+            }
+        }
+    }
+
+    let key = key?;
+    let mut parts: Vec<String> = modifiers.iter().map(|item| (*item).to_string()).collect();
+    parts.push(key);
+    Some(parts.join("+"))
+}
+
+fn toggle_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.is_visible().map(|visible| {
+            if visible {
+                let _ = window.hide();
+            } else {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        });
+    }
+}
+
+fn register_hotkey_plugin(app: &AppHandle, hotkey: &str) -> Result<(), String> {
+    let normalized = normalize_hotkey_for_plugin(hotkey);
+    app.global_shortcut()
+        .unregister_all()
+        .map_err(|e| e.to_string())?;
+    let app_handle = app.clone();
+    app.global_shortcut()
+        .on_shortcut(normalized.as_str(), move |app, _shortcut, _event| {
+            toggle_main_window(app);
+            let _ = app_handle.emit("hotkey-triggered", ());
+        })
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "linux")]
+async fn register_hotkey_wayland(
+    app: AppHandle,
+    hotkey: String,
+    generation: u64,
+    mut cancel: tokio::sync::watch::Receiver<u64>,
+) -> Result<(), String> {
+    let shortcut = to_xdg_shortcut(&hotkey).ok_or_else(|| "invalid hotkey format".to_string())?;
+    let shortcuts = GlobalShortcuts::new().await.map_err(|e| e.to_string())?;
+    let session = shortcuts.create_session().await.map_err(|e| e.to_string())?;
+    let request = shortcuts
+        .bind_shortcuts(
+            &session,
+            &[NewShortcut::new("toggle", "Toggle Tray Agent").preferred_trigger(Some(
+                shortcut.as_str(),
+            ))],
+            None,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = request.response().map_err(|e| e.to_string())?;
+
+    let mut activated = shortcuts.receive_activated().await.map_err(|e| e.to_string())?;
+    loop {
+        tokio::select! {
+            event = activated.next() => {
+                let Some(_event) = event else { break };
+                toggle_main_window(&app);
+            }
+            changed = cancel.changed() => {
+                if changed.is_err() {
+                    break;
+                }
+                if *cancel.borrow() != generation {
+                    break;
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn register_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), String> {
+    let generation = app
+        .state::<AppState>()
+        .hotkey_generation
+        .fetch_add(1, Ordering::SeqCst)
+        .wrapping_add(1);
+
+    if is_wayland() {
+        let _ = app.global_shortcut().unregister_all();
+        let (tx, rx) = tokio::sync::watch::channel(generation);
+        if let Ok(mut guard) = app.state::<AppState>().hotkey_watch.lock() {
+            *guard = Some(tx);
+        }
+        let app_handle = app.clone();
+        let hotkey = hotkey.to_string();
+        tauri::async_runtime::spawn(async move {
+            if let Err(err) =
+                register_hotkey_wayland(app_handle.clone(), hotkey, generation, rx).await
+            {
+                let _ = app_handle.emit("hotkey-error", err);
+            }
+        });
+        Ok(())
+    } else {
+        if let Ok(mut guard) = app.state::<AppState>().hotkey_watch.lock() {
+            *guard = None;
+        }
+        register_hotkey_plugin(app, hotkey)
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn register_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), String> {
+    let _ = app
+        .state::<AppState>()
+        .hotkey_generation
+        .fetch_add(1, Ordering::SeqCst);
+    register_hotkey_plugin(app, hotkey)
+}
+
 #[tauri::command]
 fn get_config(state: State<'_, AppState>) -> Result<AppConfig, String> {
     let config = state.config.lock().map_err(|_| "config lock poisoned".to_string())?;
@@ -195,6 +388,8 @@ fn set_config(app: AppHandle, state: State<'_, AppState>, config: AppConfig) -> 
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_always_on_top(config.settings.always_on_top);
     }
+
+    register_hotkey(&app, &config.settings.hotkey)?;
 
     let _ = app.emit("config-updated", config);
     Ok(())
@@ -442,6 +637,9 @@ pub fn run() {
         .manage(AppState {
             config: Mutex::new(initial_config.clone()),
             auto_hide: Mutex::new(true),
+            hotkey_generation: AtomicU64::new(0),
+            #[cfg(target_os = "linux")]
+            hotkey_watch: Mutex::new(None),
         })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -486,6 +684,7 @@ pub fn run() {
             }
 
             build_tray(app).map_err(|e| e.to_string())?;
+            register_hotkey(app.handle(), &initial_config.settings.hotkey)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
