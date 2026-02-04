@@ -1,6 +1,7 @@
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
@@ -9,10 +10,19 @@ use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_log::{Target, TargetKind};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ProviderKind {
+    Openai,
+    Anthropic,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct ProviderConfig {
+    kind: ProviderKind,
     base_url: String,
     api_key: String,
     model: String,
+    max_tokens: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -24,18 +34,34 @@ struct SettingsConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct AppConfig {
+    providers: HashMap<String, ProviderConfig>,
+    default_provider: String,
+    settings: SettingsConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct LegacyConfig {
     provider: ProviderConfig,
     settings: SettingsConfig,
 }
 
 impl Default for AppConfig {
     fn default() -> Self {
-        Self {
-            provider: ProviderConfig {
+        let mut providers = HashMap::new();
+        providers.insert(
+            "default".to_string(),
+            ProviderConfig {
+                kind: ProviderKind::Openai,
                 base_url: "https://api.openai.com/v1".to_string(),
                 api_key: "".to_string(),
                 model: "gpt-4-turbo".to_string(),
+                max_tokens: None,
             },
+        );
+
+        Self {
+            providers,
+            default_provider: "default".to_string(),
             settings: SettingsConfig {
                 hotkey: "Alt+Space".to_string(),
                 theme: "system".to_string(),
@@ -87,8 +113,28 @@ fn load_or_init_config() -> Result<AppConfig, String> {
     }
     if path.exists() {
         let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        let parsed: AppConfig = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-        Ok(parsed)
+        if let Ok(parsed) = serde_json::from_str::<AppConfig>(&raw) {
+            return Ok(parsed);
+        }
+        let legacy: LegacyConfig = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        let mut providers = HashMap::new();
+        providers.insert(
+            "default".to_string(),
+            ProviderConfig {
+                kind: ProviderKind::Openai,
+                base_url: legacy.provider.base_url,
+                api_key: legacy.provider.api_key,
+                model: legacy.provider.model,
+                max_tokens: None,
+            },
+        );
+        let upgraded = AppConfig {
+            providers,
+            default_provider: "default".to_string(),
+            settings: legacy.settings,
+        };
+        save_config(&upgraded)?;
+        Ok(upgraded)
     } else {
         let default = AppConfig::default();
         save_config(&default)?;
@@ -110,10 +156,17 @@ fn validate_config(config: &AppConfig) -> Result<(), String> {
     if config.settings.hotkey.trim().is_empty() {
         return Err("hotkey cannot be empty".to_string());
     }
-    if config.provider.base_url.trim().is_empty() {
+    if config.default_provider.trim().is_empty() {
+        return Err("default_provider cannot be empty".to_string());
+    }
+    let provider = config
+        .providers
+        .get(&config.default_provider)
+        .ok_or_else(|| "default_provider not found in providers".to_string())?;
+    if provider.base_url.trim().is_empty() {
         return Err("provider.base_url cannot be empty".to_string());
     }
-    if config.provider.model.trim().is_empty() {
+    if provider.model.trim().is_empty() {
         return Err("provider.model cannot be empty".to_string());
     }
     Ok(())
@@ -160,10 +213,17 @@ async fn stream_chat(
             .map_err(|_| "config lock poisoned".to_string())?;
         guard.clone()
     };
+    let provider = config
+        .providers
+        .get(&config.default_provider)
+        .cloned()
+        .ok_or_else(|| "default_provider not found in providers".to_string())?;
 
     let app_handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(err) = stream_chat_inner(app_handle.clone(), config, messages, request_id).await {
+        if let Err(err) =
+            stream_chat_inner(app_handle.clone(), provider, messages, request_id).await
+        {
             let _ = app_handle.emit(
                 "chat-stream-error",
                 StreamError {
@@ -179,28 +239,49 @@ async fn stream_chat(
 
 async fn stream_chat_inner(
     app: AppHandle,
-    config: AppConfig,
+    provider: ProviderConfig,
     messages: Vec<ChatMessage>,
     request_id: String,
 ) -> Result<(), (String, String)> {
-    let url = format!(
-        "{}/chat/completions",
-        config.provider.base_url.trim_end_matches('/')
-    );
     let client = reqwest::Client::new();
-    let payload = serde_json::json!({
-        "model": config.provider.model,
-        "stream": true,
-        "messages": messages,
-    });
-
-    let response = client
-        .post(url)
-        .bearer_auth(config.provider.api_key)
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| (request_id.clone(), e.to_string()))?;
+    let response = match provider.kind {
+        ProviderKind::Openai => {
+            let url = format!(
+                "{}/chat/completions",
+                provider.base_url.trim_end_matches('/')
+            );
+            let payload = serde_json::json!({
+                "model": provider.model,
+                "stream": true,
+                "messages": messages,
+            });
+            client
+                .post(url)
+                .bearer_auth(provider.api_key)
+                .json(&payload)
+                .send()
+                .await
+                .map_err(|e| (request_id.clone(), e.to_string()))?
+        }
+        ProviderKind::Anthropic => {
+            let url = format!("{}/messages", provider.base_url.trim_end_matches('/'));
+            let max_tokens = provider.max_tokens.unwrap_or(1024);
+            let payload = serde_json::json!({
+                "model": provider.model,
+                "stream": true,
+                "max_tokens": max_tokens,
+                "messages": messages,
+            });
+            client
+                .post(url)
+                .header("x-api-key", provider.api_key)
+                .header("anthropic-version", "2023-06-01")
+                .json(&payload)
+                .send()
+                .await
+                .map_err(|e| (request_id.clone(), e.to_string()))?
+        }
+    };
 
     if !response.status().is_success() {
         let status = response.status();
@@ -220,7 +301,7 @@ async fn stream_chat_inner(
         buffer.push_str(&text);
 
         while let Some(line_end) = buffer.find('\n') {
-            let line = buffer[..line_end].trim().to_string();
+            let line = buffer[..line_end].trim_end_matches('\r').trim().to_string();
             buffer = buffer[line_end + 1..].to_string();
 
             if !line.starts_with("data: ") {
@@ -254,6 +335,33 @@ async fn stream_chat_inner(
                         delta: content.to_string(),
                     },
                 );
+                continue;
+            }
+
+            if let Some(kind) = value.get("type").and_then(|v| v.as_str()) {
+                if kind == "content_block_delta" {
+                    if let Some(text) = value
+                        .pointer("/delta/text")
+                        .and_then(|v| v.as_str())
+                    {
+                        let _ = app.emit(
+                            "chat-stream-chunk",
+                            StreamChunk {
+                                request_id: request_id.clone(),
+                                delta: text.to_string(),
+                            },
+                        );
+                    }
+                }
+                if kind == "message_stop" {
+                    let _ = app.emit(
+                        "chat-stream-end",
+                        StreamEnd {
+                            request_id: request_id.clone(),
+                        },
+                    );
+                    return Ok(());
+                }
             }
         }
     }

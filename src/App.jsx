@@ -170,8 +170,9 @@ function App() {
         <div>
           <p className="app-title">Tray Agent</p>
           <p className="app-subtitle">
-            {config?.provider?.model || "model"} ·{" "}
-            {config?.provider?.base_url || "endpoint"}
+            {config?.providers?.[config?.default_provider]?.model || "model"} ·{" "}
+            {config?.providers?.[config?.default_provider]?.base_url ||
+              "endpoint"}
           </p>
         </div>
         <div className="app-meta">
