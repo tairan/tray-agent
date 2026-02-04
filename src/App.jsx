@@ -395,16 +395,6 @@ function App() {
                   </select>
                 </label>
               </div>
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={!!draftConfig?.settings?.always_on_top}
-                  onChange={(event) =>
-                    updateSetting("always_on_top", event.target.checked)
-                  }
-                />
-                Always on top
-              </label>
             </div>
 
             <div className="settings-section">

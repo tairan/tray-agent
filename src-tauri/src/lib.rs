@@ -34,7 +34,6 @@ struct ProviderConfig {
 struct SettingsConfig {
     hotkey: String,
     theme: String,
-    always_on_top: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,7 +69,6 @@ impl Default for AppConfig {
             settings: SettingsConfig {
                 hotkey: "Win+Alt+E".to_string(),
                 theme: "system".to_string(),
-                always_on_top: true,
             },
         }
     }
@@ -385,10 +383,6 @@ fn set_config(app: AppHandle, state: State<'_, AppState>, config: AppConfig) -> 
         *guard = config.clone();
     }
 
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_always_on_top(config.settings.always_on_top);
-    }
-
     register_hotkey(&app, &config.settings.hotkey)?;
 
     let _ = app.emit("config-updated", config);
@@ -658,7 +652,6 @@ pub fn run() {
         )
         .setup(move |app| {
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_always_on_top(initial_config.settings.always_on_top);
                 let _ = window.hide();
 
                 let app_handle = app.handle().clone();
