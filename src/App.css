@@ -59,6 +59,7 @@ body {
 .app-meta {
   display: flex;
   gap: 8px;
+  align-items: center;
 }
 
 .badge {
@@ -69,6 +70,20 @@ body {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
+}
+
+.ghost-button {
+  border: 1px solid rgba(15, 73, 82, 0.22);
+  background: rgba(255, 255, 255, 0.7);
+  color: #0f4a52;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.ghost-button:hover {
+  background: rgba(255, 255, 255, 0.92);
 }
 
 .chat {
@@ -135,6 +150,106 @@ body {
   font-size: 0.85rem;
 }
 
+.settings {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-right: 4px;
+}
+
+.settings-section {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(12, 44, 52, 0.12);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-section h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #3a5e60;
+}
+
+.settings-section label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: #3a5255;
+}
+
+.settings-section input,
+.settings-section select {
+  border-radius: 10px;
+  border: 1px solid rgba(12, 44, 52, 0.2);
+  padding: 8px 10px;
+  font-family: "IBM Plex Mono", "Courier New", monospace;
+  font-size: 0.85rem;
+  background: rgba(255, 255, 255, 0.9);
+  color: #1f2c2d;
+}
+
+.settings-section input:focus,
+.settings-section select:focus {
+  outline: 2px solid rgba(15, 73, 82, 0.3);
+}
+
+.checkbox-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.settings-row button {
+  border: none;
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: rgba(15, 74, 82, 0.12);
+  color: #0f4a52;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.settings-actions button {
+  border: none;
+  border-radius: 12px;
+  padding: 10px 16px;
+  background: rgba(15, 74, 82, 0.12);
+  color: #0f4a52;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings-actions .primary {
+  background: #0f4a52;
+  color: #f8fafc;
+}
+
+.settings-actions button:disabled {
+  background: rgba(15, 74, 82, 0.25);
+  cursor: not-allowed;
+}
+
 .composer {
   display: flex;
   gap: 12px;
@@ -180,5 +295,9 @@ body {
   .app-meta {
     flex-direction: column;
     align-items: flex-end;
+  }
+
+  .settings-row {
+    grid-template-columns: 1fr;
   }
 }

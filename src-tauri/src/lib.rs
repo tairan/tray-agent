@@ -96,6 +96,7 @@ struct StreamEnd {
 
 struct AppState {
     config: Mutex<AppConfig>,
+    auto_hide: Mutex<bool>,
 }
 
 fn config_path() -> Result<PathBuf, String> {
@@ -196,6 +197,16 @@ fn set_config(app: AppHandle, state: State<'_, AppState>, config: AppConfig) -> 
     }
 
     let _ = app.emit("config-updated", config);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_auto_hide(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    let mut guard = state
+        .auto_hide
+        .lock()
+        .map_err(|_| "auto_hide lock poisoned".to_string())?;
+    *guard = enabled;
     Ok(())
 }
 
@@ -378,9 +389,9 @@ async fn stream_chat_inner(
 
 fn build_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
-    let hide = MenuItem::with_id(app, "hide", "Hide", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &hide, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &settings, &quit])?;
 
     TrayIconBuilder::new()
         .tooltip("Tray Agent")
@@ -392,9 +403,11 @@ fn build_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                     let _ = window.set_focus();
                 }
             }
-            "hide" => {
+            "settings" => {
                 if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.hide();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                    let _ = window.emit("open-settings", ());
                 }
             }
             "quit" => {
@@ -428,6 +441,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(AppState {
             config: Mutex::new(initial_config.clone()),
+            auto_hide: Mutex::new(true),
         })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -447,11 +461,20 @@ pub fn run() {
                 let _ = window.set_always_on_top(initial_config.settings.always_on_top);
                 let _ = window.hide();
 
+                let app_handle = app.handle().clone();
                 let window_clone = window.clone();
                 window.on_window_event(move |event| match event {
                     WindowEvent::Focused(false) => {
-                        let _ = window_clone.hide();
-                        let _ = window_clone.emit("clear-messages", ());
+                        let allow_hide = app_handle
+                            .state::<AppState>()
+                            .auto_hide
+                            .lock()
+                            .map(|guard| *guard)
+                            .unwrap_or(true);
+                        if allow_hide {
+                            let _ = window_clone.hide();
+                            let _ = window_clone.emit("clear-messages", ());
+                        }
                     }
                     WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
@@ -465,7 +488,12 @@ pub fn run() {
             build_tray(app).map_err(|e| e.to_string())?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_config, set_config, stream_chat])
+        .invoke_handler(tauri::generate_handler![
+            get_config,
+            set_config,
+            set_auto_hide,
+            stream_chat
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
