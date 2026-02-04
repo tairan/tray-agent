@@ -102,3 +102,4 @@ Tray Agent 是一款常驻系统托盘的极简 AI 助理，旨在提供“即�
 - 2026-02-04：前端更新为极简输入与对话列表界面，热键从配置动态注册。
 - 2026-02-04：新增依赖 `tauri-plugin-global-shortcut`、`tauri-plugin-http`、`tauri-plugin-shell` 与 `reqwest` 等。
 - 2026-02-04：UI 目前使用自定义 CSS 实现半透明效果，尚未接入 Tailwind。
+- 2026-02-04：Linux 构建仅支持本地 `deb`/`rpm` 打包，Windows/macOS 需在对应系统或 CI 上构建。
