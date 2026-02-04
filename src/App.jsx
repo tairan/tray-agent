@@ -42,6 +42,7 @@ function App() {
   }, [focusInput]);
 
   useEffect(() => {
+    let unlistenFocus = null;
     let unlistenClear = null;
     let unlistenChunk = null;
     let unlistenEnd = null;
@@ -54,6 +55,20 @@ function App() {
         setConfig(current);
       } catch (err) {
         setError(String(err));
+      }
+
+      if (typeof appWindow.onFocusChanged === "function") {
+        unlistenFocus = await appWindow.onFocusChanged((event) => {
+          if (event?.payload) {
+            focusInput();
+          }
+        });
+      } else if (typeof appWindow.onWindowEvent === "function") {
+        unlistenFocus = await appWindow.onWindowEvent((event) => {
+          if (event?.event === "tauri://focus") {
+            focusInput();
+          }
+        });
       }
 
       unlistenClear = await listen("clear-messages", () => {
@@ -100,13 +115,14 @@ function App() {
     bootstrap();
 
     return () => {
+      unlistenFocus?.();
       unlistenClear?.();
       unlistenChunk?.();
       unlistenEnd?.();
       unlistenError?.();
       unlistenConfig?.();
     };
-  }, []);
+  }, [focusInput]);
 
   useEffect(() => {
     if (!config?.settings?.hotkey) {
