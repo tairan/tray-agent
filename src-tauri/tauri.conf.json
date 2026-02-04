@@ -13,8 +13,8 @@
     "windows": [
       {
         "title": "Tray Agent",
-        "width": 520,
-        "height": 420,
+        "width": 720,
+        "height": 560,
         "resizable": false,
         "decorations": false,
         "transparent": true,
