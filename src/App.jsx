@@ -371,155 +371,133 @@ function App() {
       <header className="app-header">
         <div>
           <p className="app-title">Tray Agent</p>
-          <p className="app-subtitle">
-            {config?.providers?.[config?.default_provider]?.model || "model"} ·{" "}
-            {config?.providers?.[config?.default_provider]?.base_url ||
-              "endpoint"}
-          </p>
+          <div className="app-subtitle">
+            <span>
+              {config?.providers?.[config?.default_provider]?.model || "model"}
+            </span>
+            <span>
+              {config?.providers?.[config?.default_provider]?.base_url ||
+                "endpoint"}
+            </span>
+          </div>
         </div>
         <div className="app-meta">
-          <button
-            type="button"
-            className="ghost-button"
-            onClick={view === "settings" ? closeSettings : openSettings}
-          >
-            {view === "settings" ? "Back" : "Settings"}
-          </button>
-          <span className="badge">
-            {config?.settings?.hotkey || "Hotkey"}
-          </span>
-          <span className="badge">
-            {streamingId ? "Streaming" : "Idle"}
-          </span>
+          {view === "settings" ? (
+            <button type="button" className="ghost-button" onClick={closeSettings}>
+              Back
+            </button>
+          ) : (
+            <button type="button" className="ghost-button" onClick={openSettings}>
+              Settings
+            </button>
+          )}
         </div>
       </header>
 
       {view === "settings" ? (
         <section className="settings">
-          <div className="settings-section">
-            <h2>General</h2>
-            <label>
-              Hotkey
-              <input
-                type="text"
-                value={draftConfig?.settings?.hotkey || ""}
-                onChange={(event) =>
-                  updateSetting("hotkey", event.target.value)
-                }
-              />
-            </label>
-            <label>
-              Theme
-              <select
-                value={draftConfig?.settings?.theme || "system"}
-                onChange={(event) =>
-                  updateSetting("theme", event.target.value)
-                }
-              >
-                <option value="system">system</option>
-                <option value="light">light</option>
-                <option value="dark">dark</option>
-              </select>
-            </label>
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={!!draftConfig?.settings?.always_on_top}
-                onChange={(event) =>
-                  updateSetting("always_on_top", event.target.checked)
-                }
-              />
-              Always on top
-            </label>
-          </div>
-
-          <div className="settings-section">
-            <h2>Provider</h2>
-            <label>
-              Active provider
-              <select
-                value={activeProviderId}
-                onChange={(event) => handleProviderSelect(event.target.value)}
-              >
-                {Object.keys(draftConfig?.providers || {}).map((key) => (
-                  <option key={key} value={key}>
-                    {key}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="settings-row">
-              <input
-                type="text"
-                placeholder="New provider id"
-                value={newProviderId}
-                onChange={(event) => setNewProviderId(event.target.value)}
-              />
-              <button type="button" onClick={handleAddProvider}>
-                Add
-              </button>
-              <button type="button" onClick={handleRemoveProvider}>
-                Remove
-              </button>
+          <div className="settings-card">
+            <div className="settings-section">
+              <h2>GENERAL</h2>
+              <div className="settings-grid">
+                <label>
+                  Hotkey
+                  <input
+                    type="text"
+                    value={draftConfig?.settings?.hotkey || ""}
+                    onChange={(event) =>
+                      updateSetting("hotkey", event.target.value)
+                    }
+                  />
+                </label>
+                <label>
+                  Theme
+                  <select
+                    value={draftConfig?.settings?.theme || "system"}
+                    onChange={(event) =>
+                      updateSetting("theme", event.target.value)
+                    }
+                  >
+                    <option value="system">system</option>
+                    <option value="light">light</option>
+                    <option value="dark">dark</option>
+                  </select>
+                </label>
+              </div>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={!!draftConfig?.settings?.always_on_top}
+                  onChange={(event) =>
+                    updateSetting("always_on_top", event.target.checked)
+                  }
+                />
+                Always on top
+              </label>
             </div>
-            <label>
-              Kind
-              <select
-                value={activeProvider?.kind || "openai"}
-                onChange={(event) =>
-                  updateProviderField("kind", event.target.value)
-                }
-              >
-                <option value="openai">openai</option>
-                <option value="anthropic">anthropic</option>
-              </select>
-            </label>
-            <label>
-              Base URL
-              <input
-                type="text"
-                value={activeProvider?.base_url || ""}
-                onChange={(event) =>
-                  updateProviderField("base_url", event.target.value)
-                }
-              />
-            </label>
-            <label>
-              API Key
-              <input
-                type="password"
-                value={activeProvider?.api_key || ""}
-                onChange={(event) =>
-                  updateProviderField("api_key", event.target.value)
-                }
-              />
-            </label>
-            <label>
-              Model
-              <input
-                type="text"
-                value={activeProvider?.model || ""}
-                onChange={(event) =>
-                  updateProviderField("model", event.target.value)
-                }
-              />
-            </label>
-            <label>
-              Max Tokens
-              <input
-                type="number"
-                min="1"
-                value={activeProvider?.max_tokens ?? ""}
-                onChange={(event) => {
-                  const raw = event.target.value;
-                  const parsed = raw === "" ? null : Number(raw);
-                  updateProviderField(
-                    "max_tokens",
-                    Number.isNaN(parsed) ? null : parsed
-                  );
-                }}
-              />
-            </label>
+
+            <div className="settings-section">
+              <h2>MODEL CONFIGURATION</h2>
+              <div className="settings-grid">
+                <label>
+                  Provider
+                  <select
+                    value={activeProviderId}
+                    onChange={(event) => handleProviderSelect(event.target.value)}
+                  >
+                    {Object.keys(draftConfig?.providers || {}).map((key) => (
+                      <option key={key} value={key}>
+                        {key}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Base URL
+                  <input
+                    type="text"
+                    value={activeProvider?.base_url || ""}
+                    onChange={(event) =>
+                      updateProviderField("base_url", event.target.value)
+                    }
+                  />
+                </label>
+                <label>
+                  API Key
+                  <input
+                    type="password"
+                    value={activeProvider?.api_key || ""}
+                    onChange={(event) =>
+                      updateProviderField("api_key", event.target.value)
+                    }
+                  />
+                </label>
+                <label>
+                  Model
+                  <input
+                    type="text"
+                    value={activeProvider?.model || ""}
+                    onChange={(event) =>
+                      updateProviderField("model", event.target.value)
+                    }
+                  />
+                </label>
+              </div>
+              <div className="settings-row">
+                <input
+                  type="text"
+                  placeholder="New provider id"
+                  value={newProviderId}
+                  onChange={(event) => setNewProviderId(event.target.value)}
+                />
+                <button type="button" onClick={handleAddProvider}>
+                  Add
+                </button>
+                <button type="button" onClick={handleRemoveProvider}>
+                  Remove
+                </button>
+              </div>
+            </div>
           </div>
 
           {draftError ? <div className="error">{draftError}</div> : null}
