@@ -560,26 +560,29 @@ function App() {
         </section>
       )}
 
-      {error ? <div className="error">{error}</div> : null}
-
-      <footer className="composer">
-        <textarea
-          ref={inputRef}
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              sendMessage();
-            }
-          }}
-          placeholder="Ask anything..."
-          rows={2}
-        />
-        <button type="button" onClick={sendMessage} disabled={!!streamingId}>
-          Send
-        </button>
-      </footer>
+      {view === "chat" ? (
+        <>
+          {error ? <div className="error">{error}</div> : null}
+          <footer className="composer">
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  sendMessage();
+                }
+              }}
+              placeholder="Ask anything..."
+              rows={2}
+            />
+            <button type="button" onClick={sendMessage} disabled={!!streamingId}>
+              Send
+            </button>
+          </footer>
+        </>
+      ) : null}
     </div>
   );
 }
